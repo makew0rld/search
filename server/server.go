@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jpillora/cookieauth"
+	"github.com/makew0rld/search/config"
 	"github.com/makew0rld/search/database"
 )
 
@@ -99,8 +101,26 @@ func searchHandler(w http.ResponseWriter, r *http.Request) {
 func Serve(addr string, assetFS fs.FS) error {
 	tmpls = template.Must(template.ParseFS(assetFS, "templates/*.tmpl"))
 
-	http.HandleFunc("GET /", rootHandler)
-	http.HandleFunc("GET /search", searchHandler)
+	if config.Config.Username == "" {
+		http.HandleFunc("GET /", rootHandler)
+		http.HandleFunc("GET /search", searchHandler)
+	} else {
+		ca := cookieauth.New()
+		ca.SetUserPass(config.Config.Username, config.Config.Password)
+		// cookieauth can only wrap one handler at once
+		// So I combine my two routes into one handler
+		http.Handle("GET /", ca.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/" {
+				rootHandler(w, r)
+				return
+			}
+			if r.URL.Path == "/search" {
+				searchHandler(w, r)
+				return
+			}
+			http.NotFound(w, r)
+		})))
+	}
 
 	slog.Info("starting server", "addr", addr)
 	return http.ListenAndServe(addr, nil)

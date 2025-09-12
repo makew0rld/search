@@ -13,3 +13,8 @@ recrawl_interval = 91
 # Binary paths
 pandoc_path = "pandoc"
 pdftotext_path = "pdftotext"
+
+# Login info
+# Leave blank to disable login wall
+username = ""
+password = ""

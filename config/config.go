@@ -8,6 +8,8 @@ type ConfigStruct struct {
 	RecrawlInterval int    `toml:"recrawl_interval"`
 	UserAgent       string `toml:"user_agent"`
 	Address         string `toml:"address"`
+	Username        string `toml:"username"`
+	Password        string `toml:"password"`
 }
 
 var Config ConfigStruct
