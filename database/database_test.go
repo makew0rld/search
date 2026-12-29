@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -105,4 +106,19 @@ func TestFailures(t *testing.T) {
 	if p := search(t, d, "foxes", "", "https://a/x"); p[0].PreviewOnly || p[0].Title != "Real" {
 		t.Errorf("%+v", p[0])
 	}
+}
+
+func TestCheckpoint(t *testing.T) {
+	d, path := open(t)
+	must(t, d.AddCrawled(&CrawledPage{URL: "https://a/", FinalURL: "https://a/", Body: "apples"}, false))
+	ro, err := OpenReadOnly(path)
+	must(t, err)
+	defer ro.Close()
+	must(t, d.AddCrawled(&CrawledPage{URL: "https://b/", FinalURL: "https://b/", Body: "pears"}, false))
+	search(t, ro, "apples", "", "https://a/")
+	must(t, d.Checkpoint())
+	if info, err := os.Stat(path + "-wal"); err != nil || info.Size() != 0 {
+		t.Errorf("WAL not emptied: %v, %v", info, err)
+	}
+	search(t, ro, "apples", "", "https://a/")
 }

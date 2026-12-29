@@ -6,6 +6,7 @@ package database
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -103,7 +104,10 @@ func OpenReadOnly(path string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.QueryRow(`SELECT 1 FROM pages_fts LIMIT 1`).Err(); err != nil {
+	// This needs Scan to finish the read. Otherwise it would stay open, and stop
+	// the write-ahead log from ever being emptied.
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM (SELECT 1 FROM pages_fts LIMIT 1)`).Scan(&n); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("opening %s: %w", path, err)
 	}
@@ -112,6 +116,21 @@ func OpenReadOnly(path string) (*DB, error) {
 
 func (d *DB) Close() error {
 	return d.db.Close()
+}
+
+// Checkpoint merges the write-ahead log into the main database file and empties
+// it. SQLite only does this by itself when the last connection closes, and only
+// if that connection isn't read-only like the web server's.
+func (d *DB) Checkpoint() error {
+	var busy, frames, moved int
+	err := d.db.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &moved)
+	if err != nil {
+		return err
+	}
+	if busy != 0 {
+		return errors.New("database is in use")
+	}
+	return nil
 }
 
 type Link struct {

@@ -101,7 +101,7 @@ func run(ctx context.Context, configPath, command string, args []string) error {
 		}
 		urls = append(urls, url)
 	}
-	return withLock(cfg, func() error {
+	return withLock(cfg, db, func() error {
 		if err := crawl.Crawl(ctx, db, cfg, urls, true); err != nil {
 			return err
 		}
@@ -109,9 +109,9 @@ func run(ctx context.Context, configPath, command string, args []string) error {
 	})
 }
 
-// withLock stops a manual command and a scheduled update from working at the
-// same time.
-func withLock(cfg *config.Config, f func() error) error {
+// withLock runs a function that writes to the database. It stops a manual
+// command and a scheduled update from working at the same time.
+func withLock(cfg *config.Config, db *database.DB, f func() error) error {
 	lock, err := os.OpenFile(cfg.Database+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
@@ -120,7 +120,12 @@ func withLock(cfg *config.Config, f func() error) error {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("another command is already running: %w", err)
 	}
-	return f()
+	err = f()
+	// Failing is fine, as the next run will try again
+	if err := db.Checkpoint(); err != nil {
+		slog.Warn("checkpoint failed", "err", err)
+	}
+	return err
 }
 
 func updateCommand(ctx context.Context, db *database.DB, cfg *config.Config, args []string) error {
@@ -129,7 +134,7 @@ func updateCommand(ctx context.Context, db *database.DB, cfg *config.Config, arg
 	flags.Parse(args)
 
 	for {
-		err := withLock(cfg, func() error { return update(ctx, db, cfg, flags.Args()) })
+		err := withLock(cfg, db, func() error { return update(ctx, db, cfg, flags.Args()) })
 		if *every <= 0 {
 			return err
 		}
