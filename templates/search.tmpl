@@ -1,13 +1,16 @@
-{{ template "header" }}
-<form action="/search" method="get">
-  <input type=text name=q id=q required value="{{.Query}}"/>
-  <input type=submit value=Search />
-</form>
+{{ template "header" . }}
+{{ template "form" . }}
 {{ range .Results }}
-{{ if eq .Title "" }}
-<p><a href="{{.URL}}">{{.URL}}</a> ({{.Host}})</p>
+<p>
+  <a href="{{ .URL }}">{{ if .Title }}{{ .Title }}{{ else }}{{ .URL }}{{ end }}</a> ({{ .Host }})
+  <br>
+  <small class="details">
+    {{ if .PreviewOnly }}preview only · {{ end }}
+    {{ range .Labels }}{{ if .FoundIn }}<a href="{{ .FoundIn }}">{{ .Source }}</a>{{ else }}{{ .Source }}{{ end }} · {{ end }}
+    <a href="/saved/{{ .ID }}">saved copy</a>
+  </small>
+</p>
 {{ else }}
-<p><a href="{{.URL}}">{{.Title}}</a> ({{.Host}})</p>
+<p>No results.</p>
 {{ end }}
-{{ end }}
-{{ template "footer" }}
+{{ template "footer" . }}

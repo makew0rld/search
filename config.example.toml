@@ -1,20 +1,49 @@
 # Default config file for search
 
-# Change this to something like "<your name> personal search"
-user_agent = "Go-http-client/1.1"
+# Shown in the browser tab and footer
+title = "Personal search"
+
+# Where everything is stored
+database = "data/search.db"
 
 # Web server IP and port
-address = "127.0.0.1:8000"
+# There is no login. In Docker this has to be 0.0.0.0, and compose.yaml decides
+# who can reach it. Otherwise use a private address, like 127.0.0.1.
+address = "0.0.0.0:8000"
 
-# How long to wait before crawling content that has already been crawled
-# previously, in days.
-recrawl_interval = 91
+# Change this to something like "<your name> personal search"
+user_agent = "Go-http-client/1.1"
 
 # Binary paths
 pandoc_path = "pandoc"
 pdftotext_path = "pdftotext"
 
-# Login info
-# Leave blank to disable login wall
-username = ""
-password = ""
+# Each section below is a source. Remove a section to disable it.
+
+[mastodon]
+account = "user@example.com"
+# Folder used by mastodon-archive, mounted by compose.yaml
+archive_dir = "/mastodon"
+command = "mastodon-archive"
+# Also crawl links in direct and followers-only posts
+include_private = false
+
+[bluesky]
+handle = "example.com"
+# Optional, for getting bookmarks (saved posts). Make one in the Bluesky app under
+# Settings > Privacy and security > App passwords
+app_password = ""
+
+[hackernews]
+username = "example"
+
+[bookmarks]
+# HTML file exported from a browser
+file = "data/bookmarks.html"
+
+[website]
+# Pages that link to all the other pages
+seeds = ["https://example.com/blog/"]
+# Regular expression for URLs that are part of the website
+# These pages are crawled again on every update, unlike everything else
+pages = '^https://example\.com/blog.*$'

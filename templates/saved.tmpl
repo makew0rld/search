@@ -1,0 +1,9 @@
+{{ template "header" . }}
+<h1>{{ if .Title }}{{ .Title }}{{ else }}Untitled{{ end }}</h1>
+<p>
+  <a href="{{ .URL }}">{{ .URL }}</a><br>
+  Saved <time datetime="{{ .CrawledAt.Format "2006-01-02" }}">{{ .CrawledAt.Format "2006-01-02" }}</time>
+</p>
+{{ with .Preview }}<blockquote class="text">{{ . }}</blockquote>{{ end }}
+<div class="text">{{ .Body }}</div>
+{{ template "footer" . }}

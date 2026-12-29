@@ -5,7 +5,20 @@
     <meta charset="UTF-8">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/simpledotcss@2.3.4/simple.min.css" integrity="sha256-sKSZ14QLUQgntzdGySN1HK0SPCyF8p6A9TxO7EnoAGE=" crossorigin="anonymous">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>makeworld personal search</title>
+    <title>{{ siteTitle }}</title>
+    <style>
+      /* The source and button wrap below the search bar on narrow screens */
+      .search { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem; }
+      .search .query { flex: 1 1 20rem; }
+      .search .source { flex: 0 1 10rem; }
+      .search input, .search select { width: 100%; }
+      .search input, .search select, .search button { height: 2.75rem; margin: 0; }
+      @media (max-width: 30rem) {
+        .search .source { flex-grow: 1; }
+      }
+      .details, .details a { color: var(--text-light); }
+      .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+    </style>
   </head>
   <body>
     <main>

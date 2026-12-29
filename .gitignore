@@ -1,7 +1,8 @@
 NOTES.md
 config.toml
-search
+/search
 *.db
+/data/
 *.txt
 *.log
 *.bak

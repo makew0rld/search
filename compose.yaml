@@ -1,0 +1,28 @@
+name: search
+
+x-search: &search
+  build: .
+  image: search
+  user: "1000:1000"
+  init: true
+  restart: unless-stopped
+
+services:
+  web:
+    <<: *search
+    command: serve
+    ports:
+      # There is no login, so don't publish this on a public address
+      - "127.0.0.1:8012:8000"
+    volumes:
+      - ./config.toml:/app/config.toml:ro
+      # SQLite needs write access here even for reading
+      - ./data:/app/data
+
+  update:
+    <<: *search
+    command: update -every 24h
+    volumes:
+      - ./config.toml:/app/config.toml:ro
+      - ./data:/app/data
+      - ~/mastodon:/mastodon

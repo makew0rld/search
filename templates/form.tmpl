@@ -1,0 +1,21 @@
+{{ define "form" }}
+<search>
+  <form action="/search" method="get" class="search">
+    <div class="query">
+      <label for="q">Search</label>
+      <input type="search" name="q" id="q" required autocorrect="off" autocapitalize="none" spellcheck="false" value="{{ .Query }}" {{ if not .Query }}autofocus{{ end }}>
+    </div>
+    <div class="source">
+      <label for="source">Source</label>
+      <select name="source" id="source">
+        {{ $selected := .Source }}
+        <option value="">All</option>
+        {{ range .Sources }}
+        <option value="{{ . }}" {{ if eq . $selected }}selected{{ end }}>{{ . }}</option>
+        {{ end }}
+      </select>
+    </div>
+    <button type="submit">Search</button>
+  </form>
+</search>
+{{ end }}

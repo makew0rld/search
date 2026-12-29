@@ -1,49 +1,43 @@
 package server
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"html/template"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/jpillora/cookieauth"
-	"github.com/makew0rld/search/config"
 	"github.com/makew0rld/search/database"
 )
 
-var tmpls *template.Template
+type server struct {
+	db    *database.DB
+	tmpls *template.Template
+}
 
-func rootHandler(w http.ResponseWriter, r *http.Request) {
-	err := tmpls.ExecuteTemplate(w, "index.tmpl", nil)
-	if err != nil {
-		slog.Error("rootHandler", "err", err)
-		http.Error(w, err.Error(), 500)
-		return
-	}
+type searchForm struct {
+	Query   string
+	Source  string
+	Sources []string
 }
 
 type searchResult struct {
-	Title     string
-	URL       string
-	CrawledAt time.Time
-	Host      string
+	*database.Page
+	Host string
 }
 
-func searchResultFromPage(p *database.Page) *searchResult {
-	var host string
-	u, err := url.Parse(p.URL)
-	if err == nil {
-		host = u.Host
+func newSearchResult(p *database.Page) *searchResult {
+	r := &searchResult{Page: p}
+	if u, err := url.Parse(p.URL); err == nil {
+		r.Host = u.Host
 	}
-	return &searchResult{
-		Title:     p.Title,
-		URL:       p.URL,
-		CrawledAt: p.CrawledAt,
-		Host:      host,
-	}
+	return r
 }
 
 // sanitizeQuery prepares user input for the database
@@ -57,71 +51,100 @@ func sanitizeQuery(query string) string {
 	return `"` + strings.Join(words, `" "`) + `"`
 }
 
-func searchHandler(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		slog.Debug("searchHandler", "err", err)
-		http.Error(w, err.Error(), 400)
-		return
+func (s *server) render(w http.ResponseWriter, name string, data any) {
+	if err := s.tmpls.ExecuteTemplate(w, name, data); err != nil {
+		slog.Error("render", "template", name, "err", err)
 	}
-	query := r.Form.Get("q")
-	if query == "" {
-		slog.Debug("searchHandler: no query provided")
-		http.Error(w, "no query provided", 400)
-		return
-	}
-	slog.Debug("searchHandler", "query", query)
-	sanitizedQuery := sanitizeQuery(query)
-	slog.Debug("searchHandler", "sanitized", sanitizedQuery)
-	pages, err := database.QueryPages(sanitizedQuery)
+}
+
+func serverError(w http.ResponseWriter, r *http.Request, err error) {
+	slog.Error("request failed", "url", r.URL, "err", err)
+	http.Error(w, err.Error(), http.StatusInternalServerError)
+}
+
+func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	sources, err := s.db.Sources()
 	if err != nil {
-		slog.Error("database.QueryPages", "query", query, "err", err)
-		http.Error(w, err.Error(), 500)
+		serverError(w, r, err)
+		return
+	}
+	s.render(w, "index.tmpl", searchForm{Sources: sources})
+}
+
+func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	form := searchForm{Query: r.FormValue("q"), Source: r.FormValue("source")}
+	if strings.TrimSpace(form.Query) == "" {
+		http.Error(w, "no query provided", http.StatusBadRequest)
+		return
+	}
+	var err error
+	if form.Sources, err = s.db.Sources(); err != nil {
+		serverError(w, r, err)
+		return
+	}
+	pages, err := s.db.Search(sanitizeQuery(form.Query), form.Source)
+	if err != nil {
+		serverError(w, r, err)
 		return
 	}
 
 	data := struct {
+		searchForm
 		Results []*searchResult
-		Query   string
-	}{
-		Results: make([]*searchResult, len(pages)),
-		Query:   query,
+	}{searchForm: form}
+	for _, page := range pages {
+		data.Results = append(data.Results, newSearchResult(page))
 	}
-	for i, page := range pages {
-		data.Results[i] = searchResultFromPage(page)
-	}
-
-	err = tmpls.ExecuteTemplate(w, "search.tmpl", data)
-	if err != nil {
-		slog.Error("searchHandler", "err", err)
-		http.Error(w, err.Error(), 500)
-		return
-	}
+	s.render(w, "search.tmpl", data)
 }
 
-func Serve(addr string, assetFS fs.FS) error {
-	tmpls = template.Must(template.ParseFS(assetFS, "templates/*.tmpl"))
-
-	if config.Config.Username == "" {
-		http.HandleFunc("GET /", rootHandler)
-		http.HandleFunc("GET /search", searchHandler)
-	} else {
-		ca := cookieauth.New()
-		ca.SetUserPass(config.Config.Username, config.Config.Password)
-		// cookieauth can only wrap one handler at once
-		// So I combine my two routes into one handler
-		http.Handle("GET /", ca.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/" {
-				rootHandler(w, r)
-				return
-			}
-			if r.URL.Path == "/search" {
-				searchHandler(w, r)
-				return
-			}
-			http.NotFound(w, r)
-		})))
+// handleSaved shows the stored text, for when the original is gone.
+func (s *server) handleSaved(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
 	}
+	page, err := s.db.Page(id)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	s.render(w, "saved.tmpl", page)
+}
+
+func newHandler(title string, assetFS fs.FS, db *database.DB) http.Handler {
+	tmpls := template.New("").Funcs(template.FuncMap{
+		"siteTitle": func() string { return title },
+	})
+	s := &server{
+		db:    db,
+		tmpls: template.Must(tmpls.ParseFS(assetFS, "templates/*.tmpl")),
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", s.handleIndex)
+	mux.HandleFunc("GET /search", s.handleSearch)
+	mux.HandleFunc("GET /saved/{id}", s.handleSaved)
+	return mux
+}
+
+// Serve runs the web server until the context is cancelled.
+func Serve(ctx context.Context, addr, title string, assetFS fs.FS, db *database.DB) error {
+	srv := &http.Server{Addr: addr, Handler: newHandler(title, assetFS, db)}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(shutdownCtx)
+	}()
 
 	slog.Info("starting server", "addr", addr)
-	return http.ListenAndServe(addr, nil)
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
